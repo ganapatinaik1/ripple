@@ -1,4 +1,4 @@
-"""Run from service/ with python -m tests.preview. No radio or disk history."""
+"""Run from service/ with uv run ripple preview. No radio or disk history."""
 
 import asyncio
 from pathlib import Path
@@ -10,7 +10,7 @@ from ripple_service.jobs import Service
 
 
 class Preview(Dashboard):
-    def on_mount(self):
+    def on_ready(self):
         self.query_one("#brand").update(
             "◉  RIPPLE    /    SIMULATED PHONES    ·    LOCAL OLLAMA"
         )
@@ -54,8 +54,8 @@ class Preview(Dashboard):
             await asyncio.sleep(2)
 
 
-async def main():
-    ai = AI(load_config())
+async def preview(config):
+    ai = AI(config)
     service = Service(":memory:", ai.config, ai)
     try:
         await Preview(service, Path(__file__)).run_async()
@@ -65,4 +65,4 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(preview(load_config()))

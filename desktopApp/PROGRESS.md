@@ -6,6 +6,14 @@ Work is confined to desktopApp. Read AGENTS.md and PLAN.md for scope. The reques
 
 The local CLI works on macOS. The Windows target has source, setup scripts and a manual radio trial. **Real phone AI and unattended boot remain disabled.** Those require further Security integration in addition to Windows testing. The existing Kotlin Compose launcher is unchanged. Gradle does not start, package or test the Python service.
 
+## uv migration
+
+See [service/README.md](service/README.md) for launch and maintenance commands. The service now uses pyproject.toml, a universal uv.lock and a Python 3.14 project pin. The Python package supports 3.11 or newer. Ruff belongs to the dev dependency group. The ripple entry point supports the existing modes and source-only preview. The preview starts playback after the dashboard is ready and loads the stylesheet from the package.
+
+Windows setup uses uv sync --locked --no-dev. The helper preparation script uses the same project. The scheduled command uses uv run --offline --no-sync ripple serve after the existing readiness gate. Run setup under the task account before scheduling.
+
+Verified on Mac with uv 0.11.29. A clean locked sync, 22 unit tests, lint and formatting, package build, installed-wheel status, the interactive preview and both Gradle app checks passed. The Windows x64 dependency wheels installed into a separate cross-platform target. Windows execution, Task Scheduler and radio hardware remain unverified.
+
 ## Implementation map
 
 | Area | What is implemented | Evidence or limit |
@@ -23,31 +31,33 @@ The local CLI works on macOS. The Windows target has source, setup scripts and a
 
 ## Mac verification
 
-From desktopApp/service with the local virtual environment
+From desktopApp/service with uv installed
 
-    .venv/bin/python -m unittest discover -s tests -v
-    .venv/bin/python -m ripple_service chat
-    .venv/bin/python -m ripple_service ask "/status"
-    .venv/bin/python -m ripple_service ask "/reset"
+    uv sync --locked
 
-13 tests passed. The suite includes a synthetic child process, duplicate paths, malformed packets, restart recovery, lost writes, stale or mismatched receipts, retry exhaustion, re-verification, command isolation, search fallback, HTTP request shape and UTF-8 boundaries. Expected warning lines exercise rejected inputs and provider errors. Ruff and pip check passed. Both Gradle tasks passed from the repo root with ./gradlew :desktopApp:classes :androidApp:assembleDebug.
+    uv run --locked python -m unittest discover -s tests -v
+    uv run ripple chat
+    uv run ripple ask "/status"
+    uv run ripple ask "/reset"
+
+13 tests passed. The suite includes a synthetic child process, duplicate paths, malformed packets, restart recovery, lost writes, stale or mismatched receipts, retry exhaustion, re-verification, command isolation, search fallback, HTTP request shape and UTF-8 boundaries. Expected warning lines exercise rejected inputs and provider errors. Ruff and uv pip check passed. Both Gradle tasks passed from the repo root with ./gradlew :desktopApp:classes :androidApp:assembleDebug.
 
 ## Windows runbook
 
-1. Install Git, Python 3.11 or newer, Ollama and a local model. For the helper use Visual Studio C++ build tools, a recent Windows SDK with C++/WinRT, and Bazel via Bazelisk available as bazel. Use a short checkout path. Run the following in PowerShell from the repository root.
+1. Install Git, uv, Ollama and a local model. For the helper use Visual Studio C++ build tools, a recent Windows SDK with C++/WinRT, and Bazel via Bazelisk available as bazel. Use a short checkout path. Run the following in PowerShell from the repository root.
 
        ./desktopApp/windows/setup.ps1
        ollama list
        Set-Location desktopApp/service
-       ./.venv/Scripts/python.exe -m ripple_service chat
-       ./.venv/Scripts/python.exe -m ripple_service benchmark --model qwen2.5:7b-instruct
+       uv run --no-dev ripple chat
+       uv run --no-dev ripple benchmark --model qwen2.5:7b-instruct
 
    Setup creates config.toml if absent. Set model to an installed local tag. The example is a development default. Configure searxng only for an instance you trust. Compare the same 20 questions on each candidate model, record latency, answer quality and peak GPU memory using Windows monitoring. Test plain text and an uncached /web query with internet disconnected. Expect the latter to start with (no web access).
 
 2. From desktopApp/service run the helper build and synthetic trial.
 
        ../helper/build.ps1
-       ./.venv/Scripts/python.exe -m ripple_service trial
+       uv run --no-dev ripple trial
 
    Alternatively run setup.ps1 -BuildHelper from the setup step. The build script uses a disposable checkout in TEMP pinned to google/nearby 57d15d4a602de38c0394baa936f1ed33c1cb240f. The public Windows BUILD references missing internal targets. prepare.py substitutes Nearby's shared executor, uses SDK WinRT headers and removes optional Intel PIE channel selection. Preparation ran successfully against that revision on Mac. Bazel, MSVC, linking and radio support remain unverified.
 
@@ -62,21 +72,21 @@ From desktopApp/service with the local virtual environment
 
 ## Terminal dashboard
 
-Textual 8.2.8 is pinned in service/requirements.txt. The dashboard runs a local service and supervises its own optional helper process. It cannot attach to a separately running CLI, scheduled service or trial. Run one dashboard per state directory.
+Textual is pinned in service/pyproject.toml. The dashboard runs a local service and supervises its own optional helper process. It cannot attach to a separately running CLI, scheduled service or trial. Run one dashboard per state directory.
 
 From desktopApp/service on the configured Mac
 
-    .venv/bin/python -m ripple_service tui
+    uv run ripple tui
 
 For the Mac preview with three simulated phones and real local Ollama
 
-    .venv/bin/python -m tests.preview
+    uv run ripple preview
 
 The preview uses an in-memory database and cycles through synthetic discovery, byte transfers, disconnection and reconnection. Only explicitly typed questions reach Ollama. The simulated links never start Nearby. The normal dashboard uses state/dashboard.sqlite separately from the CLI. In either mode /web sends the supplied query to search providers.
 
 On Windows run windows/setup.ps1 again to install Textual, then from desktopApp/service run
 
-    ./.venv/Scripts/python.exe -m ripple_service tui
+    uv run --no-dev ripple tui
 
 - F2 starts or stops the synthetic Nearby trial. Build the helper first on Windows. Enter the code displayed on the phone within 30 seconds or press Escape to reject. The preview uses F2 to toggle playback.
 - F3 focuses the local question field. Enter submits. The local reply pane may contain private text.

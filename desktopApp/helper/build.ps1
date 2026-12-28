@@ -15,7 +15,7 @@ try {
         git checkout --detach $rev
         if ($LASTEXITCODE) { throw "Cannot checkout pinned Nearby" }
     }
-    python "$PSScriptRoot/prepare.py" $Workspace
+    uv run --project "$PSScriptRoot/../service" --locked --no-dev python "$PSScriptRoot/prepare.py" $Workspace
     if ($LASTEXITCODE) { throw "Cannot prepare Nearby" }
     $target = "connections/ripple"
     New-Item -ItemType Directory -Force $target | Out-Null

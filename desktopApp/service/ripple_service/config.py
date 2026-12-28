@@ -7,8 +7,13 @@ from urllib.parse import urlsplit
 
 from .wire import ID_BYTES, MAX_FRAME, MAX_LIFETIME
 
-ROOT = Path(__file__).resolve().parents[1]
-DEFAULTS = tomllib.loads((ROOT / "config.example.toml").read_text(encoding="utf8"))
+# Editable installs keep the existing service paths. Wheels bundle read-only
+# defaults alongside the module and keep operator data outside site-packages.
+PACKAGE = Path(__file__).resolve().parent
+INSTALLED_WHEEL = (PACKAGE / "config.example.toml").is_file()
+RESOURCES = PACKAGE if INSTALLED_WHEEL else PACKAGE.parent
+ROOT = Path.home() / ".ripple" if INSTALLED_WHEEL else PACKAGE.parent
+DEFAULTS = tomllib.loads((RESOURCES / "config.example.toml").read_text(encoding="utf8"))
 
 
 def load_config(path=None, model=None):
@@ -70,7 +75,10 @@ def trial_id(config):
 
 
 def benchmark_questions(config):
-    text = (ROOT / config["benchmark_file"]).read_text(encoding="utf8")
+    path = ROOT / config["benchmark_file"]
+    if config["benchmark_file"] == DEFAULTS["benchmark_file"] and not path.exists():
+        path = RESOURCES / config["benchmark_file"]
+    text = path.read_text(encoding="utf8")
     questions = [line.strip() for line in text.splitlines() if line.strip()]
     if not questions:
         raise ValueError("Empty benchmark file")

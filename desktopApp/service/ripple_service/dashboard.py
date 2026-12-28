@@ -12,7 +12,7 @@ from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Input, Label, RichLog, Static
 
 from .ai import FAILURE, OFFLINE
-from .config import trial_id
+from .config import PACKAGE, trial_id
 from .helper import Trial, supervise
 from .wire import MAX_PAYLOAD
 
@@ -83,7 +83,7 @@ class Dashboard(App):
         ("f4", "clear", "Clear view"),
         ("ctrl+q", "quit", "Quit"),
     ]
-    CSS_PATH = "dashboard.tcss"
+    CSS_PATH = PACKAGE / "dashboard.tcss"
 
     def __init__(self, service, helper):
         super().__init__()

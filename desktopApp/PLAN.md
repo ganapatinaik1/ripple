@@ -83,7 +83,7 @@ Suggested new paths are desktopApp/service/ for the Python package, tests and de
 
 After track A, replace simulated framing and security with agreed adapters. Compare Kotlin and Python vectors byte for byte. Reject unknown versions, unknown types, length errors, tampering and invalid receipts. Run the simulated suite again. Keep plaintext confined to tests.
 
-Prepare a repeatable 20-question benchmark, example config, Windows setup instructions and recovery checklist. Run the Python suite from desktopApp/service/ with python -m unittest discover -s tests if using the proposed standard-library runner. Run ./gradlew :desktopApp:classes from the repository root. After dependency or integration changes also run ./gradlew :androidApp:assembleDebug :desktopApp:classes. Gradle does not exercise the Python service.
+Prepare a repeatable 20-question benchmark, example config, Windows setup instructions and recovery checklist. Run the Python suite from desktopApp/service/ with uv run --locked python -m unittest discover -s tests. Run ./gradlew :desktopApp:classes from the repository root. After dependency or integration changes also run ./gradlew :androidApp:assembleDebug :desktopApp:classes. Gradle does not exercise the Python service.
 
 ## Windows release checks
 

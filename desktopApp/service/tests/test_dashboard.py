@@ -32,6 +32,16 @@ class DashboardTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(service.db.close)
         self.app = Dashboard(service, Path(__file__))
 
+    async def test_preview_loads_dashboard_styles_and_playback(self):
+        from tests.preview import Preview
+
+        preview = Preview(self.app.service, Path(__file__))
+        async with preview.run_test(size=(100, 28)) as pilot:
+            await pilot.pause()
+            self.assertEqual(preview.helper_state, "Simulated")
+            self.assertEqual(preview.table.row_count, 3)
+            self.assertEqual(preview.entry.region.bottom, 27)
+
     async def test_ask_and_clear(self):
         app = self.app
         async with app.run_test(size=(80, 24)) as pilot:
