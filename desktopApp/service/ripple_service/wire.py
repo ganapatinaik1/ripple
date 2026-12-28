@@ -18,6 +18,12 @@ class Kind(IntEnum):
 
 PREFIX = Struct(">IBB")
 ROUTE = Struct(">16s16s16s16sIIB")
+ID_BYTES = 16
+MAX_FRAME = 8196
+ROUTED_HEADER = PREFIX.size + ROUTE.size
+MAX_PAYLOAD = MAX_FRAME - ROUTED_HEADER
+MAX_LIFETIME = 600
+FIRST_LINK_HOPS = 3
 
 
 @dataclass(frozen=True)
@@ -30,20 +36,20 @@ class Frame:
     attempt: bytes = b""
     created: int = 0
     expires: int = 0
-    hops: int = 3
+    hops: int = FIRST_LINK_HOPS
 
     def encode(self, now):
         body = self.payload
         if self.kind in (Kind.DATA, Kind.ACK):
             ids = self.source, self.destination, self.message, self.attempt
             if (
-                any(len(i) != 16 for i in ids)
-                or not 0 <= self.hops <= 3
+                any(len(i) != ID_BYTES for i in ids)
+                or not 0 <= self.hops <= FIRST_LINK_HOPS
                 or not 0 <= self.created < self.expires <= 0xFFFFFFFF
             ):
                 raise ValueError("invalid route")
             body = ROUTE.pack(*ids, self.created, self.expires, self.hops) + body
-        if len(body) > 8190:
+        if len(body) > MAX_FRAME - PREFIX.size:
             raise ValueError("frame too large")
         wire = PREFIX.pack(len(body) + 2, 1, self.kind) + body
         decode(wire, now)
@@ -51,20 +57,20 @@ class Frame:
 
 
 def decode(raw, now):
-    if not 6 <= len(raw) <= 8196:
+    if not PREFIX.size <= len(raw) <= MAX_FRAME:
         raise ValueError("size")
     length, version, k = PREFIX.unpack_from(raw)
     if version != 1 or length != len(raw) - 4:
         raise ValueError("prefix")
     kind = Kind(k)
-    body = raw[6:]
+    body = raw[PREFIX.size :]
     if kind in (Kind.DATA, Kind.ACK):
         if len(body) <= ROUTE.size:
             raise ValueError("empty route")
         frame = Frame(kind, body[ROUTE.size :], *ROUTE.unpack_from(body))
         if (
-            frame.hops > 3
-            or not 1 <= frame.expires - frame.created <= 600
+            frame.hops > FIRST_LINK_HOPS
+            or not 1 <= frame.expires - frame.created <= MAX_LIFETIME
             or frame.created > now + 60
             or frame.expires <= now
         ):
@@ -77,6 +83,6 @@ def decode(raw, now):
 
 
 def hello(node):
-    if len(node) != 16:
+    if len(node) != ID_BYTES:
         raise ValueError("peer ID")
-    return Frame(Kind.HELLO, node + b"\x04" + secrets.token_bytes(16))
+    return Frame(Kind.HELLO, node + b"\x04" + secrets.token_bytes(ID_BYTES))

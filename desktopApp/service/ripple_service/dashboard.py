@@ -12,7 +12,9 @@ from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Input, Label, RichLog, Static
 
 from .ai import FAILURE, OFFLINE
+from .config import trial_id
 from .helper import Trial, supervise
+from .wire import MAX_PAYLOAD
 
 MINT = "#64e5c1"
 AMBER = "#ffc875"
@@ -36,7 +38,7 @@ class Verification(ModalScreen[str]):
 
     def on_mount(self):
         self.query_one(Input).focus()
-        self.set_timer(30, self.action_reject)
+        self.set_timer(self.app.service.config["pair_timeout_s"], self.action_reject)
 
     def action_reject(self):
         self.dismiss("")
@@ -55,7 +57,7 @@ class Phone:
 
 class PhoneTrial(Trial):
     def __init__(self, app):
-        super().__init__()
+        super().__init__(app.service.config)
         self.app = app
 
     async def read_code(self, endpoint):
@@ -81,29 +83,7 @@ class Dashboard(App):
         ("f4", "clear", "Clear view"),
         ("ctrl+q", "quit", "Quit"),
     ]
-    CSS = """
-    Screen { background: #0a121e; color: #dbe8f5; }
-    #brand { height: 1; background: #183047; color: #64e5c1; text-style: bold; padding: 0 1; }
-    #metrics {height: 4;}
-    .metric, #phones, #events, #answer {border: round #31516a; border-title-color: #94abc2; padding: 0 1;}
-    .metric {width: 1fr; height: 4; color: #dbe8f5;}
-    #middle {height: 3fr; min-height: 5;}
-    #phones {width: 2fr;}
-    #events {width: 3fr; background: #0a121e;}
-    #answer {height: 2fr; min-height: 3; border-title-color: #64e5c1;}
-    #query {height: 3; border: round #31516a; background: #101c2b;}
-    #query:focus {border: round #64e5c1;}
-    #phones:focus, #events:focus, #answer:focus {border: round #64e5c1;}
-    #phones > DataTable {height: 1fr; background: #0a121e;}
-    DataTable > .datatable--header {background: #183047; color: #94abc2;}
-    #empty {color: #94abc2; height: auto;}
-    Verification {align: center middle; background: #030912 80%;}
-    #dialog {width: 45; max-width: 95%; height: 9; padding: 1 2; border: round #64e5c1; background: #101c2b;}
-    .small #middle {layout: vertical; height: 1fr; min-height: 10;}
-    .small #phones, .small #events {width: 100%; height: 1fr;}
-    .small .metric {padding: 0;}
-    .small #answer {height: 4;}
-    """
+    CSS_PATH = "dashboard.tcss"
 
     def __init__(self, service, helper):
         super().__init__()
@@ -136,7 +116,11 @@ class Dashboard(App):
                 yield Static("No endpoints yet", id="empty")
                 yield DataTable(show_cursor=False)
             yield RichLog(
-                id="events", wrap=True, max_lines=250, markup=False, min_width=1
+                id="events",
+                wrap=True,
+                max_lines=self.service.config["activity_lines"],
+                markup=False,
+                min_width=1,
             )
         with VerticalScroll(id="answer") as answer:
             answer.border_title = "Local reply"
@@ -168,8 +152,10 @@ class Dashboard(App):
         if self.helper_state == "Missing":
             self.record("Helper missing · build on Windows", AMBER)
         self.refresh_metrics()
-        self.set_interval(0.4, self.refresh_metrics)
-        self.set_interval(10, self.check_model)
+        self.set_interval(
+            self.service.config["refresh_ms"] / 1000, self.refresh_metrics
+        )
+        self.set_interval(self.service.config["health_interval_s"], self.check_model)
         self.run_worker(self.check_model())
 
     def on_resize(self, event):
@@ -212,13 +198,7 @@ class Dashboard(App):
 
     async def check_model(self):
         try:
-            r = await self.service.ai.client.get(
-                "http://127.0.0.1:11434/api/tags", timeout=3
-            )
-            r.raise_for_status()
-            names = {row["name"] for row in r.json()["models"]}
-            name = self.service.config["model"]
-            state = "Ready" if {name, name + ":latest"} & names else "No model"
+            state = "Ready" if await self.service.ai.model_available() else "No model"
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
             state = "Offline"
         if self.model_state != state:
@@ -244,8 +224,8 @@ class Dashboard(App):
         q = event.value.strip()
         if not q:
             return
-        if len(q.encode()) > 8117:
-            self.record("Question exceeds 8,117 bytes", AMBER)
+        if len(q.encode()) > MAX_PAYLOAD:
+            self.record(f"Question exceeds {MAX_PAYLOAD:,} bytes", AMBER)
             return
         self.entry.value = ""
         self.run_worker(self.ask(q))
@@ -286,8 +266,9 @@ class Dashboard(App):
         elif not self.helper.is_file():
             self.record("Run helper/build.ps1 on Windows", AMBER)
         else:
-            node = self.service.config["node_id"]
-            if len(node) != 32 or any(c not in "0123456789abcdefABCDEF" for c in node):
+            try:
+                node = trial_id(self.service.config)
+            except ValueError:
                 self.record("Invalid trial node ID", AMBER)
                 return
             self.trial_worker = self.run_worker(
@@ -333,9 +314,17 @@ class Dashboard(App):
         if kind == "received":
             raw = event["raw"]
             phone.rx += len(raw)
-            detail = "RX matched" if raw == b"RIPPLE-F13-PHONE" else "RX mismatch"
+            detail = (
+                "RX matched"
+                if raw == self.service.config["trial_expect"].encode()
+                else "RX mismatch"
+            )
         elif kind == "written":
-            phone.tx += len(b"RIPPLE-F13-PC")
+            size = event.get("bytes")
+            if type(size) is not int or size < 0:
+                self.record(f"{phone.name} · TX size unavailable", AMBER)
+                return
+            phone.tx += size
             detail = "TX complete"
         elif kind == "failed":
             detail = "TX failed"

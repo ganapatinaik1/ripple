@@ -1,14 +1,12 @@
 """Run from service/ with python -m tests.preview. No radio or disk history."""
 
 import asyncio
-import tomllib
 from pathlib import Path
 
 from ripple_service.ai import AI
+from ripple_service.config import load_config
 from ripple_service.dashboard import Dashboard
 from ripple_service.jobs import Service
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 class Preview(Dashboard):
@@ -32,7 +30,12 @@ class Preview(Dashboard):
 
         def emit(kind, phone):
             self.phone_event(
-                {"type": kind, "endpoint": phone, "raw": b"RIPPLE-F13-PHONE"}
+                {
+                    "type": kind,
+                    "endpoint": phone,
+                    "raw": self.service.config["trial_expect"].encode(),
+                    "bytes": len(self.service.config["trial_send"].encode()),
+                }
             )
 
         for phone in ("a", "b", "c"):
@@ -52,10 +55,7 @@ class Preview(Dashboard):
 
 
 async def main():
-    config_path = ROOT / "config.toml"
-    if not config_path.exists():
-        config_path = ROOT / "config.example.toml"
-    ai = AI(tomllib.loads(config_path.read_text(encoding="utf8")))
+    ai = AI(load_config())
     service = Service(":memory:", ai.config, ai)
     try:
         await Preview(service, Path(__file__)).run_async()

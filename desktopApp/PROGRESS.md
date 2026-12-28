@@ -85,3 +85,13 @@ On Windows run windows/setup.ps1 again to install Textual, then from desktopApp/
 - Ollama readiness checks the configured model in /api/tags every ten seconds. Queue counts belong to this dashboard. Phone labels are temporary per helper session. RX and TX show trial bytes. A completed write does not establish AI delivery or a verified identity.
 
 Verification includes 16 Python tests, an 80×24 and 100×28 layout check, a simulated pairing prompt with accept and reject, a missing-helper check, preview playback and a real dashboard question answered by local Ollama. Both Gradle app checks passed. Windows terminal rendering and real radio events remain untested.
+
+## Runtime configuration cleanup
+
+The service loads defaults from service/config.example.toml, then applies the local service/config.toml or an explicit --config file. Partial overrides work. The --model flag takes precedence. Relative helper, benchmark and state paths use the service directory. Unknown keys, invalid types and invalid limits fail at startup. Keep the Ollama endpoint local. The dashboard, CLI and benchmark share its URL and inference settings.
+
+The benchmark reads service/benchmark.txt with one question per line. Set benchmark_file to use a different set. Warm-up sends an empty message list. The dashboard stylesheet is ripple_service/dashboard.tcss. Search limits, history, prompt budget, logging, queue and outbox capacities, display refresh, helper retry settings and trial payloads are configurable. The trial generates a temporary ID for each launch when node_id is empty. Existing configurations with an explicit node_id retain it. Use an empty string to switch to generated IDs. Production authentication remains disabled.
+
+Rebuild the C++ helper for the new bytes field in write events. The dashboard counts completed bytes reported by the helper. Older helpers show a size warning. Fixture playback stays in tests/preview.py. Mesh field sizes, wire deadlines, F10 retry schedule and Security replay and rekey limits remain protocol constants.
+
+Verified 21 Python tests, Ruff, :desktopApp:classes and a live local Ollama model check, empty warm-up and synthetic question. Windows compilation and real phone transfers remain unverified.

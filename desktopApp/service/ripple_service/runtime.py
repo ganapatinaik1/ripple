@@ -8,7 +8,7 @@ from typing import Protocol
 from .delivery import Delivery, Identity
 from .helper import send, supervise
 from .jobs import Service
-from .wire import Frame, Kind, decode, hello
+from .wire import ID_BYTES, Frame, Kind, decode, hello
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,7 @@ class Security(Identity, Protocol):
 class Endpoint:
     def __init__(self, service, node, security: Security):
         self.security = security
+        self.config = service.config
         self.delivery = Delivery(service, node, security)
         self.links = set()
         self.rounds = {}
@@ -68,7 +69,7 @@ class Endpoint:
                 send(
                     endpoint,
                     hello(self.delivery.node).encode(now),
-                    secrets.token_bytes(16),
+                    secrets.token_bytes(ID_BYTES),
                 )
             )
         elif kind == "received" and endpoint in self.links:
@@ -80,7 +81,9 @@ class Endpoint:
                             raise ValueError("unexpected control")
                         commands.append(
                             send(
-                                endpoint, response.encode(now), secrets.token_bytes(16)
+                                endpoint,
+                                response.encode(now),
+                                secrets.token_bytes(ID_BYTES),
                             )
                         )
                 elif not self.security.verified(endpoint):
@@ -93,7 +96,7 @@ class Endpoint:
                         send(
                             endpoint,
                             Frame(Kind.PONG, frame.payload).encode(now),
-                            secrets.token_bytes(16),
+                            secrets.token_bytes(ID_BYTES),
                         )
                     )
                 elif frame.kind in (Kind.DATA, Kind.ACK):

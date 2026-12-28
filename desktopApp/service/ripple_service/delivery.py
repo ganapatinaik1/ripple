@@ -4,7 +4,18 @@ import secrets
 from typing import Protocol
 
 from .jobs import format_reply
-from .wire import Frame, Kind, decode
+from .wire import (
+    ID_BYTES,
+    MAX_LIFETIME,
+    MAX_PAYLOAD,
+    ROUTED_HEADER,
+    Frame,
+    Kind,
+    decode,
+)
+
+# F10 requires a first send followed by three retry rounds.
+RETRY_DELAYS = (15, 30, 60)
 
 
 class Identity(Protocol):
@@ -37,7 +48,7 @@ class Delivery:
                 self.node,
                 f.source,
                 f.message,
-                secrets.token_bytes(16),
+                secrets.token_bytes(ID_BYTES),
                 now,
                 f.expires,
             )
@@ -46,8 +57,9 @@ class Delivery:
         if f.kind == Kind.ACK:
             key = (f.source, f.message)
             row = s.rows(
-                "SELECT created,expires FROM outbox WHERE peer=? AND mid=? AND kind=6",
+                "SELECT created,expires FROM outbox WHERE peer=? AND mid=? AND kind=?",
                 *key,
+                Kind.DATA,
             ).fetchone()
             if (
                 row
@@ -57,7 +69,11 @@ class Delivery:
                 and self.identity.verified_receipt(f)
             ):
                 with s.db:
-                    s.rows("DELETE FROM outbox WHERE peer=? AND mid=? AND kind=6", *key)
+                    s.rows(
+                        "DELETE FROM outbox WHERE peer=? AND mid=? AND kind=?",
+                        *key,
+                        Kind.DATA,
+                    )
                     s.rows(
                         "UPDATE jobs SET state='done' WHERE sender=? AND reply=?", *key
                     )
@@ -72,24 +88,29 @@ class Delivery:
             return
         with s.db:
             count, size = s.rows(
-                "SELECT count(*),coalesce(sum(length(payload)+79),0) FROM outbox WHERE kind=6"
+                "SELECT count(*),coalesce(sum(length(payload)+?),0) FROM outbox WHERE kind=?",
+                ROUTED_HEADER,
+                Kind.DATA,
             ).fetchone()
             for job in s.rows("SELECT * FROM jobs WHERE state='ready' ORDER BY id"):
-                if count >= 200:
+                if count >= s.config["outbox_entries"]:
                     break
                 peer, mid = job["sender"], job["reply"]
-                expires = min(now + 600, job["received"] + 86400)
-                text = format_reply(job["question"], job["answer"])
+                expires = min(
+                    now + MAX_LIFETIME, job["received"] + s.config["retention_s"]
+                )
+                text = format_reply(job["question"], job["answer"], s.config)
                 payload = self.identity.seal_reply(peer, mid, now, expires, text)
-                if not 1 <= len(payload) <= 8117:
+                if not 1 <= len(payload) <= MAX_PAYLOAD:
                     raise ValueError("sealed size")
-                size += len(payload) + 79
-                if size > 1048576:
+                size += len(payload) + ROUTED_HEADER
+                if size > s.config["outbox_bytes"]:
                     break
                 s.rows(
-                    "INSERT INTO outbox(peer,mid,kind,payload,created,expires) VALUES(?,?,6,?,?,?)",
+                    "INSERT INTO outbox(peer,mid,kind,payload,created,expires) VALUES(?,?,?,?,?,?)",
                     peer,
                     mid,
+                    Kind.DATA,
                     payload,
                     now,
                     expires,
@@ -104,14 +125,15 @@ class Delivery:
         busy = {v[:3] for v in self.pending.values()}
         for row in list(
             s.rows(
-                "SELECT * FROM outbox WHERE due<=? AND sends<4 ORDER BY kind DESC,created",
+                "SELECT * FROM outbox WHERE due<=? AND sends<? ORDER BY kind DESC,created",
                 now,
+                1 + len(RETRY_DELAYS),
             )
         ):
             key = row["peer"], row["mid"], row["kind"]
             if key in busy:
                 continue
-            attempt = secrets.token_bytes(16)
+            attempt = secrets.token_bytes(ID_BYTES)
             raw = Frame(
                 Kind(row["kind"]),
                 row["payload"],
@@ -122,7 +144,10 @@ class Delivery:
                 row["created"],
                 row["expires"],
             ).encode(now)
-            self.pending[attempt] = (*key, min(now + 30, row["expires"]))
+            self.pending[attempt] = (
+                *key,
+                min(now + s.config["write_timeout_s"], row["expires"]),
+            )
             for link in links:
                 yield attempt, link, raw
 
@@ -139,9 +164,10 @@ class Delivery:
             else:
                 s.rows(
                     """UPDATE outbox SET sends=sends+1,
-                  due=?+CASE sends WHEN 0 THEN 15 WHEN 1 THEN 30 ELSE 60 END
+                  due=?+CASE sends WHEN 0 THEN ? WHEN 1 THEN ? ELSE ? END
                   WHERE peer=? AND mid=? AND kind=? AND expires>?""",
                     now,
+                    *RETRY_DELAYS,
                     *key,
                     now,
                 )

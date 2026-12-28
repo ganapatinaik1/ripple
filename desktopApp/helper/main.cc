@@ -1,4 +1,5 @@
 // F13 byte bridge. Endpoint IDs are ephemeral handles, never peer identities.
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <map>
@@ -20,7 +21,14 @@ namespace {
 std::mutex output;
 std::mutex state;
 std::map<std::string, std::string> challenges;
-std::map<std::pair<std::string, int64_t>, std::string> writes;
+constexpr std::size_t kMaxFrame = 8196;  // Mesh F6, including the length prefix.
+constexpr std::size_t kPeerHexLength = 32;
+constexpr std::size_t kMaxCommand = 16384;
+struct Transfer {
+  std::string attempt;
+  std::size_t bytes;
+};
+std::map<std::pair<std::string, int64_t>, Transfer> writes;
 
 void emit(Json event) {
   std::lock_guard lock(output);
@@ -32,7 +40,7 @@ void complete(const std::string& endpoint, int64_t id, bool success) {
   auto it = writes.find({endpoint, id});
   if (it == writes.end()) return;
   emit({{"type", success ? "written" : "failed"}, {"endpoint", endpoint},
-        {"attempt", it->second}});
+        {"attempt", it->second.attempt}, {"bytes", it->second.bytes}});
   writes.erase(it);
 }
 
@@ -50,7 +58,7 @@ PayloadListener receiver() {
   result.payload_cb = [](absl::string_view endpoint, Payload payload) {
     if (payload.GetType() != PayloadType::kBytes) return;
     const auto& bytes = payload.AsBytes();
-    if (bytes.size() == 0 || bytes.size() > 8196) return;
+    if (bytes.size() == 0 || bytes.size() > kMaxFrame) return;
     emit({{"type", "received"}, {"endpoint", std::string(endpoint)},
           {"packet", absl::Base64Escape(bytes.AsStringView())}});
   };
@@ -85,7 +93,7 @@ ConnectionRequestInfo request(const std::string& name) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 2 || std::string(argv[1]).size() != 32) return 2;
+  if (argc != 2 || std::string(argv[1]).size() != kPeerHexLength) return 2;
   const std::string name(argv[1]);
   ServiceControllerRouter router;
   Core core(&router);
@@ -109,7 +117,7 @@ int main(int argc, char** argv) {
   core.StartDiscovery(service, discovery, std::move(found), report);
   std::string line;
   while (std::getline(std::cin, line)) {
-    if (line.size() > 16384) continue;
+    if (line.size() > kMaxCommand) continue;
     auto msg = Json::parse(line, nullptr, false);
     if (!msg.is_object() || !msg["endpoint"].is_string() ||
         !msg["type"].is_string()) continue;
@@ -135,12 +143,13 @@ int main(int argc, char** argv) {
                msg["attempt"].is_string()) {
       std::string data;
       if (!absl::Base64Unescape(msg["packet"].get<std::string>(), &data) ||
-          data.empty() || data.size() > 8196) continue;
+          data.empty() || data.size() > kMaxFrame) continue;
+      const auto size = data.size();
       Payload payload{ByteArray(std::move(data))};
       const auto pid = payload.GetId();
       {
         std::lock_guard lock(state);
-        writes[{id, pid}] = msg["attempt"].get<std::string>();
+        writes[{id, pid}] = {msg["attempt"].get<std::string>(), size};
       }
       core.SendPayload(std::vector<std::string>{id}, std::move(payload),
                        [id, pid](Status status) {

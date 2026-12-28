@@ -7,11 +7,14 @@ import logging
 import secrets
 import time
 
+from .config import DEFAULTS
+from .wire import ID_BYTES, MAX_FRAME
+
 log = logging.getLogger(__name__)
 
 
 def send(endpoint, raw, attempt):
-    if not 1 <= len(raw) <= 8196:
+    if not 1 <= len(raw) <= MAX_FRAME:
         raise ValueError("payload size")
     return {
         "type": "send",
@@ -22,6 +25,7 @@ def send(endpoint, raw, attempt):
 
 
 async def supervise(command, handler, *, on_start=None):
+    config = getattr(handler, "config", DEFAULTS)
     delay = 1
     while True:
         child = None
@@ -55,7 +59,7 @@ async def supervise(command, handler, *, on_start=None):
                         continue
                     if event.get("type") == "received":
                         event["raw"] = base64.b64decode(event["packet"], validate=True)
-                        if not 1 <= len(event["raw"]) <= 8196:
+                        if not 1 <= len(event["raw"]) <= MAX_FRAME:
                             continue
                 except (KeyError, ValueError, TypeError):
                     log.warning("bad helper event")
@@ -70,14 +74,15 @@ async def supervise(command, handler, *, on_start=None):
                 child.kill()
                 await child.wait()
         await handler({"type": "stopped", "endpoint": ""})
-        if time.monotonic() - started > 60:
+        if time.monotonic() - started > config["retry_reset_s"]:
             delay = 1
         await asyncio.sleep(delay)
-        delay = min(30, delay * 2)
+        delay = min(config["retry_max_s"], delay * 2)
 
 
 class Trial:
-    def __init__(self):
+    def __init__(self, config=DEFAULTS):
+        self.config = config
         self.reset()
 
     def reset(self):
@@ -104,11 +109,14 @@ class Trial:
             self.active.discard(endpoint)
             if endpoint in self.candidates:
                 _, delay = self.candidates[endpoint]
-                self.candidates[endpoint] = (now + delay, min(30, 2 * delay))
+                self.candidates[endpoint] = (
+                    now + delay,
+                    min(self.config["retry_max_s"], 2 * delay),
+                )
         if kind == "tick":
             for peer, (due, delay) in self.candidates.items():
                 if due <= now and peer not in self.active and peer not in self.rejected:
-                    self.candidates[peer] = (now + 30, delay)
+                    self.candidates[peer] = (now + self.config["pair_timeout_s"], delay)
                     return [{"type": "connect", "endpoint": peer}]
             return []
         messages = await self.exchange(event)
@@ -129,7 +137,13 @@ class Trial:
                     return [{"type": "accept", "endpoint": endpoint, "token": token}]
             return [{"type": "reject", "endpoint": endpoint}]
         if kind == "connected":
-            return [send(endpoint, b"RIPPLE-F13-PC", secrets.token_bytes(16))]
+            return [
+                send(
+                    endpoint,
+                    self.config["trial_send"].encode(),
+                    secrets.token_bytes(ID_BYTES),
+                )
+            ]
         return []
 
     async def read_code(self, endpoint):
@@ -142,6 +156,9 @@ class Trial:
         kind = event.get("type")
         print(kind, repr(event["endpoint"]), flush=True)
         if kind == "received":
-            print("Phone fixture matches:", event["raw"] == b"RIPPLE-F13-PHONE")
+            print(
+                "Phone fixture matches:",
+                event["raw"] == self.config["trial_expect"].encode(),
+            )
         if kind == "radio_error":
             print("Nearby radio setup failed. Check Bluetooth and Wi-Fi.", flush=True)

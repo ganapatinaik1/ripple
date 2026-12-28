@@ -7,21 +7,22 @@ import sqlite3
 import time
 
 from .ai import OFFLINE
+from .config import DEFAULTS
+from .wire import ID_BYTES, MAX_PAYLOAD, Kind
 
 log = logging.getLogger(__name__)
-DAY = 86400
 BUSY = "Busy, try again later"
 
 
-def format_reply(question, answer):
+def format_reply(question, answer, config=DEFAULTS):
     prefix = OFFLINE if answer.startswith(OFFLINE) else ""
-    text = f"{prefix}Re: {question[:40]}\n{answer.removeprefix(OFFLINE)}"
-    return text.encode()[:3500].decode(errors="ignore")
+    text = f"{prefix}Re: {question[: config['subject_chars']]}\n{answer.removeprefix(OFFLINE)}"
+    return text.encode()[: config["reply_bytes"]].decode(errors="ignore")
 
 
 class Service:
     def __init__(self, path, config, ai, clock=time.time):
-        self.config = config
+        self.config = DEFAULTS | config
         self.clock = clock
         self.ai = ai
         self.db = sqlite3.connect(path)
@@ -50,10 +51,13 @@ class Service:
     def cleanup(self):
         now = int(self.clock())
         with self.db:
-            self.rows("DELETE FROM jobs WHERE received<=?", now - DAY)
+            self.rows(
+                "DELETE FROM jobs WHERE received<=?", now - self.config["retention_s"]
+            )
             self.rows(
                 """UPDATE jobs SET state='unconfirmed' WHERE state='sent' AND reply IN
-                    (SELECT mid FROM outbox WHERE kind=6 AND expires<=?)""",
+                    (SELECT mid FROM outbox WHERE kind=? AND expires<=?)""",
+                Kind.DATA,
                 now,
             )
             self.rows("DELETE FROM outbox WHERE expires<=?", now)
@@ -65,7 +69,7 @@ class Service:
 
     def accept(self, sender, mid, q, ack=None):
         q = q.strip()
-        if not q or len(q.encode()) > 8117:
+        if not q or len(q.encode()) > MAX_PAYLOAD:
             raise ValueError("question size")
         self.cleanup()
         with self.db:
@@ -106,7 +110,7 @@ class Service:
                     "INSERT OR REPLACE INTO outbox(peer,mid,kind,payload,created,expires) VALUES(?,?,?,?,?,?)",
                     sender,
                     mid,
-                    7,
+                    Kind.ACK,
                     ack.payload,
                     ack.created,
                     ack.expires,
@@ -118,7 +122,7 @@ class Service:
         self.rows(
             "UPDATE jobs SET state='ready',answer=?,reply=?,history=? WHERE id=?",
             answer,
-            secrets.token_bytes(16),
+            secrets.token_bytes(ID_BYTES),
             history,
             job,
         )
@@ -163,8 +167,9 @@ class Service:
                     history = [
                         tuple(r)
                         for r in self.rows(
-                            "SELECT question,answer FROM jobs WHERE sender=? AND history=1 ORDER BY id DESC LIMIT 6",
+                            "SELECT question,answer FROM jobs WHERE sender=? AND history=1 ORDER BY id DESC LIMIT ?",
                             sender,
+                            self.config["history_exchanges"],
                         )
                     ][::-1]
                     answer = await self.ai.answer(question, history)
@@ -179,11 +184,11 @@ class Service:
                 self.queue.task_done()
 
     async def ask(self, sender, q):
-        job = self.accept(sender, secrets.token_bytes(16), q)
+        job = self.accept(sender, secrets.token_bytes(ID_BYTES), q)
         while True:
             row = self.rows("SELECT answer FROM jobs WHERE id=?", job).fetchone()
             if row[0] is not None:
                 with self.db:
                     self.rows("UPDATE jobs SET state='done' WHERE id=?", job)
-                return format_reply(q, row[0])
+                return format_reply(q, row[0], self.config)
             await asyncio.sleep(0.02)
