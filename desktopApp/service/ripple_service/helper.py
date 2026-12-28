@@ -21,7 +21,7 @@ def send(endpoint, raw, attempt):
     }
 
 
-async def supervise(command, handler):
+async def supervise(command, handler, *, on_start=None):
     delay = 1
     while True:
         child = None
@@ -34,6 +34,8 @@ async def supervise(command, handler):
                 stderr=asyncio.subprocess.DEVNULL,
                 limit=16384,
             )
+            if on_start:
+                on_start()
             tick = time.monotonic() + 1
             while True:
                 try:
@@ -76,6 +78,9 @@ async def supervise(command, handler):
 
 class Trial:
     def __init__(self):
+        self.reset()
+
+    def reset(self):
         self.candidates = {}
         self.active = set()
         self.rejected = set()
@@ -85,10 +90,10 @@ class Trial:
         endpoint = event["endpoint"]
         now = time.monotonic()
         if kind == "radio_error":
-            print("Nearby radio setup failed. Check Bluetooth and Wi-Fi.", flush=True)
+            await self.exchange(event)
             raise OSError("radio failed")
         if kind == "stopped":
-            self.__init__()
+            self.reset()
         if kind == "lost":
             self.candidates.pop(endpoint, None)
         if kind == "found":
@@ -106,29 +111,37 @@ class Trial:
                     self.candidates[peer] = (now + 30, delay)
                     return [{"type": "connect", "endpoint": peer}]
             return []
-        messages = await trial(event)
+        messages = await self.exchange(event)
         if messages and messages[0]["type"] == "reject":
             self.rejected.add(endpoint)
             self.active.discard(endpoint)
         return messages
 
+    async def exchange(self, event):
+        kind = event.get("type")
+        endpoint = event["endpoint"]
+        self.observe(event)
+        if kind == "initiated":
+            token = str(event.get("token", ""))
+            if token and token.isascii() and token.isdigit():
+                typed = await self.read_code(endpoint)
+                if secrets.compare_digest(typed.strip().encode(), token.encode()):
+                    return [{"type": "accept", "endpoint": endpoint, "token": token}]
+            return [{"type": "reject", "endpoint": endpoint}]
+        if kind == "connected":
+            return [send(endpoint, b"RIPPLE-F13-PC", secrets.token_bytes(16))]
+        return []
 
-async def trial(event):
-    kind = event.get("type")
-    endpoint = event["endpoint"]
-    print(kind, repr(endpoint), flush=True)
-    if kind == "initiated":
-        token = str(event.get("token", ""))
-        if token and token.isdigit():
-            typed = await asyncio.to_thread(
-                input,
-                "Enter the matching Nearby code shown on the phone, or Enter to reject: ",
-            )
-            if secrets.compare_digest(typed.strip().encode(), token.encode()):
-                return [{"type": "accept", "endpoint": endpoint, "token": token}]
-        return [{"type": "reject", "endpoint": endpoint}]
-    if kind == "connected":
-        return [send(endpoint, b"RIPPLE-F13-PC", secrets.token_bytes(16))]
-    if kind == "received":
-        print("Phone fixture matches:", event["raw"] == b"RIPPLE-F13-PHONE")
-    return []
+    async def read_code(self, endpoint):
+        return await asyncio.to_thread(
+            input,
+            "Enter the matching Nearby code shown on the phone, or Enter to reject: ",
+        )
+
+    def observe(self, event):
+        kind = event.get("type")
+        print(kind, repr(event["endpoint"]), flush=True)
+        if kind == "received":
+            print("Phone fixture matches:", event["raw"] == b"RIPPLE-F13-PHONE")
+        if kind == "radio_error":
+            print("Nearby radio setup failed. Check Bluetooth and Wi-Fi.", flush=True)

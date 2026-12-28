@@ -64,6 +64,15 @@ async def run(args):
         )
     ai = AI(config)
     try:
+        if args.mode == "tui":
+            from .dashboard import Dashboard
+
+            service = Service(state / "dashboard.sqlite", config, ai)
+            try:
+                await Dashboard(service, ROOT / config["helper"]).run_async()
+            finally:
+                service.db.close()
+            return
         if args.mode == "benchmark":
             await ai.warm()
             for i, q in enumerate(QUESTIONS, 1):
@@ -115,7 +124,9 @@ async def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["ask", "chat", "benchmark", "trial", "serve"])
+    parser.add_argument(
+        "mode", choices=["ask", "chat", "benchmark", "trial", "serve", "tui"]
+    )
     parser.add_argument("question", nargs="?", default="")
     parser.add_argument("--model")
     parser.add_argument("--check", action="store_true")
