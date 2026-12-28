@@ -59,3 +59,29 @@ From desktopApp/service with the local virtual environment
 2. Implement runtime.Security with the approved adapter and Windows key storage. Wire runtime.serve to the CLI with a dedicated phone database and a real readiness check. Keep tests-only Fixtures out of production. Test invalid certificates, malformed receipts, lost ACKs and reboot recovery with real keys.
 3. After readiness passes, use windows/register.ps1 with a credential for the Windows account that owns the models and keys. Make sure only one Ollama server owns the port. Verify Bluetooth, AC sleep policy, cold boot without login, restart after process failure and log rotation. Never log message bodies or keys.
 4. Run phone A → phone B → PC with no direct A–PC link. Verify one question commit across duplicate paths, separate authenticated ACK and reply, returning relay, dropped internet and ordinary phone messaging with the PC off. Record actual measurements here.
+
+## Terminal dashboard
+
+Textual 8.2.8 is pinned in service/requirements.txt. The dashboard runs a local service and supervises its own optional helper process. It cannot attach to a separately running CLI, scheduled service or trial. Run one dashboard per state directory.
+
+From desktopApp/service on the configured Mac
+
+    .venv/bin/python -m ripple_service tui
+
+For the Mac preview with three simulated phones and real local Ollama
+
+    .venv/bin/python -m tests.preview
+
+The preview uses an in-memory database and cycles through synthetic discovery, byte transfers, disconnection and reconnection. Only explicitly typed questions reach Ollama. The simulated links never start Nearby. The normal dashboard uses state/dashboard.sqlite separately from the CLI. In either mode /web sends the supplied query to search providers.
+
+On Windows run windows/setup.ps1 again to install Textual, then from desktopApp/service run
+
+    ./.venv/Scripts/python.exe -m ripple_service tui
+
+- F2 starts or stops the synthetic Nearby trial. Build the helper first on Windows. Enter the code displayed on the phone within 30 seconds or press Escape to reject. The preview uses F2 to toggle playback.
+- F3 focuses the local question field. Enter submits. The local reply pane may contain private text.
+- F4 clears the activity, input and reply display. Use /reset to clear conversation context.
+- Ctrl+Q exits and stops dashboard workers and the trial.
+- Ollama readiness checks the configured model in /api/tags every ten seconds. Queue counts belong to this dashboard. Phone labels are temporary per helper session. RX and TX show trial bytes. A completed write does not establish AI delivery or a verified identity.
+
+Verification includes 16 Python tests, an 80×24 and 100×28 layout check, a simulated pairing prompt with accept and reject, a missing-helper check, preview playback and a real dashboard question answered by local Ollama. Both Gradle app checks passed. Windows terminal rendering and real radio events remain untested.
