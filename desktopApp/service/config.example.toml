@@ -1,0 +1,10 @@
+model = "qwen2.5:7b-instruct"
+workers = 1
+waiting = 20
+per_sender = 2
+providers = ["ddgs", "searxng"]
+# Set to your own SearXNG instance with JSON output enabled.
+searxng = ""
+helper = "../helper/ripple_nearby.exe"
+# Synthetic F13 trial identity only. Replace with the enrolled ID for integration.
+node_id = "0123456789abcdef0123456789abcdef"
