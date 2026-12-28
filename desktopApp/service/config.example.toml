@@ -34,10 +34,8 @@ snippet_chars = 240
 url_chars = 200
 
 helper = "../helper/ripple_nearby.exe"
-# Empty creates a temporary trial ID. Never used as an enrolled identity.
+# Set the assigned desktop ID in hex before starting Nearby. This does not prove identity.
 node_id = ""
-trial_send = "RIPPLE-F13-PC"
-trial_expect = "RIPPLE-F13-PHONE"
 pair_timeout_s = 30
 retry_max_s = 30
 retry_reset_s = 60

@@ -4,21 +4,27 @@ Run these commands from `desktopApp/service` on macOS or Windows with uv install
 
 ```sh
 uv sync --locked
-uv run ripple preview
+uv run ripple tui
 ```
 
-The preview uses synthetic phone events and an in-memory database. Questions you type go to local Ollama. For real local inference, run Ollama and choose a downloaded local model from `ollama list`. Use `--model` or set `model` in `config.toml`. Only `/web` requests search providers.
+Questions you type go to local Ollama. For local inference, run Ollama and choose a downloaded local model from `ollama list`. Use `--model` or set `model` in `config.toml`. Only `/web` requests search providers.
 
 | Command | Purpose |
 | --- | --- |
-| `uv run ripple tui` | Open the dashboard and optionally start a Nearby trial with F2 |
+| `uv run ripple tui` | Open the dashboard and optionally start the Nearby monitor with F2 |
 | `uv run ripple chat` | Start the interactive console |
 | `uv run ripple ask "/status"` | Read local queue status |
 | `uv run ripple benchmark` | Run the configured benchmark |
-| `uv run ripple trial` | Run the synthetic Windows radio check with a built helper |
+| `uv run ripple nearby` | Monitor live Nearby links with the Windows helper |
 | `uv run --offline --no-sync ripple tui` | Run from an already synced environment without package downloads |
 
 The offline flag applies to uv. It does not disable the application's explicit web searches. Production phone processing remains disabled until the Security adapter is available.
+
+## Nearby
+
+Set `node_id` in `config.toml` to the assigned desktop ID (32 hex characters). Leave it empty for local AI only. If upgrading from an older configuration, remove the two obsolete packet settings or start with the current `config.example.toml` and carry over your local settings. Do not copy a placeholder ID.
+
+Start the Windows helper with F2 or `uv run ripple nearby`. Enter the code from the phone to confirm pairing. The dashboard reports temporary Nearby endpoint IDs and payload byte counts from the helper. Pairing does not authenticate a Ripple identity. The monitor never sends application payloads or forwards phone content to the model. No devices appear until the helper reports them.
 
 ## Development
 
@@ -30,8 +36,10 @@ uv run --locked ruff format --check .
 uv build
 ```
 
+For the live dashboard check, start Ollama with the configured model available and set `RIPPLE_LIVE=1` before running the test suite. This sends a question to the local model and uses an isolated on-disk SQLite database. Other checks can run offline.
+
 Use `uv add` for runtime dependencies and `uv add --dev` for development tools. Commit `pyproject.toml` and `uv.lock` together. Use `uv sync --locked --no-dev` for a runtime environment. Use `uv run --no-dev` to keep development tools out of that environment.
 
-The editable checkout uses the service directory for config, benchmark and state paths. A standalone wheel includes the default settings, benchmark and stylesheet. Its writable directory is `~/.ripple`. Simulated phone playback is available only from the checkout. The Windows C++ helper is built separately.
+The editable checkout uses the service directory for config, benchmark and state paths. A standalone wheel includes the default settings, benchmark and stylesheet. Its writable directory is `~/.ripple`. The Windows C++ helper is built separately.
 
 See [the desktop handoff](../PROGRESS.md) for Windows setup and integration status.

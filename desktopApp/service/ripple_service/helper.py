@@ -1,4 +1,4 @@
-"""Supervised Nearby child. The F13 console only exchanges synthetic bytes."""
+"""Supervised Nearby child. Manual pairing and live link monitoring."""
 
 import asyncio
 import base64
@@ -8,7 +8,7 @@ import secrets
 import time
 
 from .config import DEFAULTS
-from .wire import ID_BYTES, MAX_FRAME
+from .wire import MAX_FRAME
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ async def supervise(command, handler, *, on_start=None):
         delay = min(config["retry_max_s"], delay * 2)
 
 
-class Trial:
+class NearbyMonitor:
     def __init__(self, config=DEFAULTS):
         self.config = config
         self.reset()
@@ -136,14 +136,6 @@ class Trial:
                 if secrets.compare_digest(typed.strip().encode(), token.encode()):
                     return [{"type": "accept", "endpoint": endpoint, "token": token}]
             return [{"type": "reject", "endpoint": endpoint}]
-        if kind == "connected":
-            return [
-                send(
-                    endpoint,
-                    self.config["trial_send"].encode(),
-                    secrets.token_bytes(ID_BYTES),
-                )
-            ]
         return []
 
     async def read_code(self, endpoint):
@@ -156,9 +148,6 @@ class Trial:
         kind = event.get("type")
         print(kind, repr(event["endpoint"]), flush=True)
         if kind == "received":
-            print(
-                "Phone fixture matches:",
-                event["raw"] == self.config["trial_expect"].encode(),
-            )
+            print("Received bytes", len(event["raw"]), flush=True)
         if kind == "radio_error":
             print("Nearby radio setup failed. Check Bluetooth and Wi-Fi.", flush=True)

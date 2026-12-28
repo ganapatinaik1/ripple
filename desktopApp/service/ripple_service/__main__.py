@@ -6,8 +6,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from .ai import AI
-from .config import INSTALLED_WHEEL, ROOT, benchmark_questions, load_config, trial_id
-from .helper import Trial, supervise
+from .config import ROOT, benchmark_questions, load_config, nearby_id
+from .helper import NearbyMonitor, supervise
 from .jobs import Service
 
 
@@ -16,18 +16,10 @@ async def run(args):
         config = load_config(args.config, args.model)
         if args.mode == "benchmark":
             questions = benchmark_questions(config)
-        if args.mode == "trial":
-            node = trial_id(config)
+        if args.mode == "nearby":
+            node = nearby_id(config)
     except (ValueError, OSError) as error:
         raise SystemExit(str(error)) from error
-    if args.mode == "preview":
-        if INSTALLED_WHEEL or not (ROOT / "tests/preview.py").is_file():
-            raise SystemExit(
-                "The simulated phone preview requires the source checkout."
-            )
-        from tests.preview import preview
-
-        return await preview(config)
     state = ROOT / config["state_dir"]
     state.mkdir(parents=True, exist_ok=True)
     logger = logging.getLogger("ripple_service")
@@ -42,12 +34,14 @@ async def run(args):
     )
     if args.mode == "serve":
         raise SystemExit(
-            "Phone service disabled pending verified AUTH, enrollment and receipt contracts. Use trial for synthetic F13 only."
+            "Phone service disabled pending verified AUTH, enrollment and receipt contracts."
         )
-    if args.mode == "trial":
+    if args.mode == "nearby":
         if not (ROOT / config["helper"]).is_file():
             raise SystemExit("Build the Nearby helper first.")
-        return await supervise([str(ROOT / config["helper"]), node], Trial(config))
+        return await supervise(
+            [str(ROOT / config["helper"]), node], NearbyMonitor(config)
+        )
     ai = AI(config)
     try:
         if args.mode == "tui":
@@ -111,7 +105,7 @@ async def run(args):
 def main():
     parser = argparse.ArgumentParser(prog="ripple")
     parser.add_argument(
-        "mode", choices=["ask", "chat", "benchmark", "trial", "serve", "tui", "preview"]
+        "mode", choices=["ask", "chat", "benchmark", "nearby", "serve", "tui"]
     )
     parser.add_argument("question", nargs="?", default="")
     parser.add_argument("--model")

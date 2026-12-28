@@ -1,7 +1,7 @@
 [project]
 name = "ripple-service"
 version = "0.1.0"
-description = "Ripple desktop AI service and Nearby trial console"
+description = "Ripple desktop AI service and Nearby link monitor"
 requires-python = ">=3.11"
 dependencies = [
     "cryptography==49.0.0",

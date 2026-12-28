@@ -1,4 +1,4 @@
-"""Interactive desktop console. Phone traffic stays in the F13 synthetic trial."""
+"""Interactive desktop console. Nearby link activity is separate from local inference."""
 
 import time
 from dataclasses import dataclass
@@ -12,8 +12,8 @@ from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Input, Label, RichLog, Static
 
 from .ai import FAILURE, OFFLINE
-from .config import PACKAGE, trial_id
-from .helper import Trial, supervise
+from .config import PACKAGE, nearby_id
+from .helper import NearbyMonitor, supervise
 from .wire import MAX_PAYLOAD
 
 MINT = "#64e5c1"
@@ -30,7 +30,7 @@ class Verification(ModalScreen[str]):
 
     def compose(self):
         with Vertical(id="dialog"):
-            yield Label(f"Nearby trial  /  {self.phone}")
+            yield Label(Text(f"Nearby pairing  /  {self.phone}"))
             yield Input(
                 placeholder="Enter code from phone", password=True, max_length=12
             )
@@ -55,7 +55,7 @@ class Phone:
     tx: int = 0
 
 
-class PhoneTrial(Trial):
+class DashboardMonitor(NearbyMonitor):
     def __init__(self, app):
         super().__init__(app.service.config)
         self.app = app
@@ -78,7 +78,7 @@ class PhoneTrial(Trial):
 
 class Dashboard(App):
     BINDINGS: ClassVar = [
-        ("f2", "helper", "Start / stop trial"),
+        ("f2", "helper", "Toggle Nearby"),
         ("f3", "prompt", "Ask"),
         ("f4", "clear", "Clear view"),
         ("ctrl+q", "quit", "Quit"),
@@ -89,16 +89,15 @@ class Dashboard(App):
         super().__init__()
         self.service = service
         self.helper = helper
-        self.trial_worker = None
+        self.helper_worker = None
         self.phones = {}
-        self.serial = 0
         self.model_state = "Checking"
         self.helper_state = "Stopped" if helper.is_file() else "Missing"
         self.completed = 0
 
     def compose(self) -> ComposeResult:
         yield Static(
-            "◉  RIPPLE    /    LOCAL AI     ·     PHONE TRIAL ONLY", id="brand"
+            "◉  RIPPLE    /    LOCAL AI     ·     PHONE AI DISABLED", id="brand"
         )
         with Horizontal(id="metrics"):
             for name in ("ollama", "queue", "nearby", "traffic"):
@@ -107,12 +106,12 @@ class Dashboard(App):
                     "ollama": "Ollama",
                     "queue": "Queue",
                     "nearby": "C++ helper",
-                    "traffic": "Trial bytes",
+                    "traffic": "Link bytes",
                 }[name]
                 yield metric
         with Horizontal(id="middle"):
             with Vertical(id="phones") as phones:
-                phones.border_title = "Phones"
+                phones.border_title = "Nearby endpoints"
                 yield Static("No endpoints yet", id="empty")
                 yield DataTable(show_cursor=False)
             yield RichLog(
@@ -136,7 +135,7 @@ class Dashboard(App):
         self.events = self.query_one("#events", RichLog)
         self.events.border_title = "Activity"
         self.table = self.query_one(DataTable)
-        self.table.add_columns("Phone", "Link", "RX", "TX")
+        self.table.add_columns("ID", "Link", "RX", "TX")
         self.empty = self.query_one("#empty", Static)
         self.metrics = {
             k: self.query_one("#" + k, Static)
@@ -253,27 +252,29 @@ class Dashboard(App):
 
     def started(self):
         self.helper_state = "Running"
-        self.record("Helper started · F13 trial")
+        self.record("Nearby helper started")
         self.refresh_metrics()
 
     def action_helper(self):
         if isinstance(self.screen, Verification):
             return
-        if self.trial_worker and not self.trial_worker.is_finished:
-            self.trial_worker.cancel()
-            self.trial_worker = None
+        if self.helper_worker and not self.helper_worker.is_finished:
+            self.helper_worker.cancel()
+            self.helper_worker = None
             self.reset_links("Stopped")
         elif not self.helper.is_file():
             self.record("Run helper/build.ps1 on Windows", AMBER)
         else:
             try:
-                node = trial_id(self.service.config)
-            except ValueError:
-                self.record("Invalid trial node ID", AMBER)
+                node = nearby_id(self.service.config)
+            except ValueError as error:
+                self.record(str(error), AMBER)
                 return
-            self.trial_worker = self.run_worker(
+            self.helper_worker = self.run_worker(
                 supervise(
-                    [str(self.helper), node], PhoneTrial(self), on_start=self.started
+                    [str(self.helper), node],
+                    DashboardMonitor(self),
+                    on_start=self.started,
                 )
             )
 
@@ -307,25 +308,20 @@ class Dashboard(App):
             return
         endpoint = event["endpoint"]
         if endpoint not in self.phones:
-            self.serial += 1
-            self.phones[endpoint] = Phone(f"P{self.serial:02}")
+            self.phones[endpoint] = Phone(endpoint)
         phone = self.phones[endpoint]
         detail = states.get(kind)
         if kind == "received":
             raw = event["raw"]
             phone.rx += len(raw)
-            detail = (
-                "RX matched"
-                if raw == self.service.config["trial_expect"].encode()
-                else "RX mismatch"
-            )
+            detail = f"RX · {len(raw)} bytes"
         elif kind == "written":
             size = event.get("bytes")
             if type(size) is not int or size < 0:
                 self.record(f"{phone.name} · TX size unavailable", AMBER)
                 return
             phone.tx += size
-            detail = "TX complete"
+            detail = f"TX · {size} bytes"
         elif kind == "failed":
             detail = "TX failed"
         elif kind in ("found", "lost") and phone.state == "Linked":
@@ -334,12 +330,10 @@ class Dashboard(App):
             phone.state = detail
         self.record(
             f"{phone.name} · {detail}",
-            AMBER
-            if detail in ("RX mismatch", "TX failed", "Offline", "Rejected")
-            else MINT,
+            AMBER if detail in ("TX failed", "Offline", "Rejected") else MINT,
         )
         self.empty.display = False
         self.table.clear()
         for p in self.phones.values():
-            self.table.add_row(p.name, p.state, str(p.rx), str(p.tx))
+            self.table.add_row(Text(p.name), p.state, str(p.rx), str(p.tx))
         self.refresh_metrics()

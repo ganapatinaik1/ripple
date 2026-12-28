@@ -1,6 +1,5 @@
 """One set of defaults for the CLI, dashboard, helper and test harness."""
 
-import secrets
 import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -59,18 +58,17 @@ def load_config(path=None, model=None):
         raise ValueError("Reply size or retention outside mesh limits")
     if config["outbox_bytes"] < MAX_FRAME:
         raise ValueError("outbox_bytes must fit a complete frame")
-    for key in ("trial_send", "trial_expect"):
-        if not 1 <= len(config[key].encode()) <= MAX_FRAME:
-            raise ValueError(f"Invalid {key} size")
     return config
 
 
-def trial_id(config):
+def nearby_id(config):
     node = config["node_id"]
-    if not node:
-        return secrets.token_hex(ID_BYTES)
-    if len(node) != 2 * ID_BYTES or len(bytes.fromhex(node)) != ID_BYTES:
-        raise ValueError("Invalid trial node ID")
+    if len(node) != ID_BYTES * 2 or any(
+        c not in "0123456789abcdefABCDEF" for c in node
+    ):
+        raise ValueError(
+            "Set node_id to the desktop's assigned 16-byte ID in hex before starting Nearby."
+        )
     return node.lower()
 
 
