@@ -4,6 +4,29 @@
 
 The CLI and Textual dashboard use local Ollama, SQLite and optional web search. The Windows helper supports manual Nearby pairing and link monitoring. **Phone AI and automatic startup remain disabled** pending authenticated sessions and delivery receipts. The Python service is separate from the existing Compose launcher.
 
+## Which Windows helper to use
+
+Both helpers use `com.ripple.mesh` and `P2P_CLUSTER`. The [Android trial](../playground/src/debug/kotlin/DesktopTrialActivity.kt) filters for the exact name `Ripple-F13`. It will skip the service helper, which advertises the configured node ID.
+
+| | [F13 responder](../mesh/tools/f13/trial.cpp) | [Desktop service helper](helper/main.cc) |
+| --- | --- | --- |
+| Start with | [F13 build and trial instructions](../mesh/docs/f13.md#running-the-direct-nearby-trial) | [Windows setup](#windows-steps), then F2 in the dashboard or `uv run ripple nearby` |
+| Nearby revision | `467b43c` (C API) | `57d15d4` (C++ API) |
+| Pairing | Compare eight hex characters derived from the raw token | Enter the Nearby authentication digits from the phone |
+| Result | Return a matching PONG for a synthetic PING | Report link events and byte counts to the monitor |
+
+A successful trial demonstrates direct byte exchange for that pairing. The service helper still needs its own compatible Android peer and verification test.
+
+## How a phone question would reach Ollama
+
+The [planned mesh flow](../mesh/INTEGRATE_NEARBY.md#follow-one-message-through-three-peers) ends at the PC for a desktop question. The [CLI](service/ripple_service/__main__.py) currently stops `serve` before any phone processing. The monitor discards phone content.
+
+1. The helper reports BYTES to [runtime.py](service/ripple_service/runtime.py). A Security adapter must authenticate the link and verify the envelope.
+2. [delivery.py](service/ripple_service/delivery.py) and [jobs.py](service/ripple_service/jobs.py) must commit the job and its receipt together. A retry with the same sender and message ID must leave one job.
+3. The worker asks Ollama. Only an explicit `/web` request may use search. The reply needs a new message ID and its own verified receipt.
+
+The [Kotlin endpoint](../mesh/src/commonMain/kotlin/com/example/ripple/mesh/desktop/DesktopEndpoint.kt) and [JVM store](../mesh/src/jvmMain/kotlin/com/example/ripple/mesh/desktop/SqliteDesktopStore.kt) exercise a separate path. They have no bridge to the Python worker. The proposed approach keeps Python responsible for desktop jobs and uses the Kotlin endpoint for interoperability tests. Desktop and Mesh still need to agree on one job store and retry owner before enabling phone requests.
+
 ## Run locally
 
 From desktopApp/service with uv installed
@@ -50,6 +73,6 @@ Run the following on macOS with the configured local model available
     uv run --locked ruff check .
     uv run --locked ruff format --check .
 
-Ten tests passed, including the live dashboard request to Ollama. Other checks exercise SQLite reopening, deduplication, queue limits, prompt history, UTF-8 boundaries, config validation, packet encoding and authenticated encryption. Without RIPPLE_LIVE the model-dependent check is explicitly skipped.
+The earlier desktop-only run passed all ten tests, including a live Ollama request. The [merged branch run](../PROGRESS.md#verification-at-the-merge) passed nine tests and both Ruff checks. It skipped the live dashboard test because `RIPPLE_LIVE` was unset.
 
-The requested Mesh branch at 2be00af59df10d81df9031467f9a0480667aa719 documents the F6 format and an unresolved receipt contract in mesh/docs/delivery-receipts.md. Cross-platform authentication, retry behavior over real links, two-hop delivery, Windows startup and hardware checks remain open. See [PLAN.md](PLAN.md).
+Next, compare Kotlin and Python frames against the [wire requirements](../mesh/INTEGRATE_NEARBY.md#agree-on-the-desktop-wire-format). Agree on the [receipt contract](../mesh/docs/delivery-receipts.md) with Security. Track Windows compilation, reconnects, two-hop delivery and startup in the [desktop plan](PLAN.md).

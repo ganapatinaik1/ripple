@@ -22,9 +22,11 @@ Portable core lives in `mesh/src/commonMain/kotlin/com/example/ripple/mesh/outbo
 - Incrementing `claimGeneration` on recovery guarantees a stale pre-restart token can never match a post-recovery claim even if a sequence counter were ever reset.
 - `claimDue` is **all-or-nothing**: claim ID generation and uniqueness checks complete inside the transaction (or before mutating state); any failure rolls back so zero entries are left partially claimed.
 
-## Missing production persistence & ownership decision needed
+## Production persistence and ownership
 
-`mesh/AGENTS.md` calls for a SQLite-backed store behind `OutboxStore` within the existing `:mesh` module (`commonMain`/`androidMain`/`commonTest`), while root `AGENTS.md` assigns Android local persistence to `androidApp/` and desktop background/local storage to `desktopApp/`. Upstream PR #10 added `sqldelight` (`2.4.1`), `sqlcipher-android` (`4.22.0`), and `androidx-sqlite` (`2.7.1`) to the root `gradle/libs.versions.toml` for `androidApp/` (which uses them for its app-layer `Outbox.kt` / `Delivery.sq` plaintext outgoing queue, separate from F9's sealed-byte `OutboxStore`), but no SQLite dependency is declared in `mesh/build.gradle.kts` and no Mesh SQLite adapter has been implemented.
+F9 defines storage for sealed outbound envelopes. Android’s app queue stores outgoing app messages. The [F13 JVM SQLite store](f13.md#sqlite-job-and-reply-storage) implements `DesktopInbox` and `ReplyOutbox`. Neither implements F9’s `OutboxStore`.
+
+The [Mesh build](../build.gradle.kts) includes SQLite JDBC for F13 in `jvmMain`. Android still needs a durable F9 adapter. Coordinate platform ownership with Android and Desktop before adding another database or retry scheduler.
 
 Before production durability is complete, the teams must decide:
 1. **Ownership**: Whether `androidApp/` and `desktopApp/` provide platform SQLite implementations of `OutboxStore`, or whether `mesh/` owns SQLite adapters in `androidMain`/`jvmMain`.

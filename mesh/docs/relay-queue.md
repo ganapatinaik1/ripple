@@ -19,7 +19,7 @@ Portable implementation lives in `mesh/src/commonMain/kotlin/com/example/ripple/
 - F6's max wire frame is `8_196` bytes (`4`-byte length prefix + `8_192` bytes); `RelayQueuePolicy` enforces queue-wide limits (`224 KiB` for `DATA`, `256 KiB` for `ACK`).
 
 ### 2. F7 — Forwarding retry and record pinning
-- Pass F7's retained forwarding handle (e.g., `Forwarding` from draft PR #4 `MeshRouter`) as `RelayHoldRequest.forwardingHandle`. F11 checks handle identity (`===`) to reject duplicate queueing of the same attempt handle.
+- Pass the `Forwarding` handle from [MeshRouter](../src/commonMain/kotlin/com/example/ripple/mesh/MeshRouter.kt) as `RelayHoldRequest.forwardingHandle`. F11 checks handle identity (`===`) to reject duplicate queueing of the same attempt handle.
 - Wire `RelayPinListener`:
   - `onPinned(handle)` -> `router.setQueued(handle as Forwarding, true)`.
   - `onUnpinned(handle)` -> `router.setQueued(handle as Forwarding, false)`.
@@ -45,6 +45,6 @@ Portable implementation lives in `mesh/src/commonMain/kotlin/com/example/ripple/
 - `RelayQueue` is not internally synchronized; invoke all methods on the mesh router's single event loop / mutex (matching F7 and F8).
 
 ## Unresolved integration dependencies
-- Draft PR #3 (F6 `Packet`/`PacketCodec`) and draft PR #4 (F7 `MeshRouter`) are not yet merged into `upstream/main`; their classes are currently `internal` in `com.example.ripple.mesh`.
-- Real neighbour-join, outbound-capacity-return, session-stop, and diagnostics hooks from F5/F12/F14 are not yet implemented.
+- Connect the internal F6 codec and F7 router to the queue inside Mesh. Keep the original forwarding handle across retries.
+- Wire F5, F12 and F14 events to the queue for neighbour joins, capacity changes, shutdown and diagnostics. See the [integration sequence](../INTEGRATE_NEARBY.md#connect-the-components).
 - Android host tests and AAR assembly (`:mesh:assemble`, `:mesh:testAndroidHostTest`) require an Android SDK (`ANDROID_HOME` or `local.properties`).

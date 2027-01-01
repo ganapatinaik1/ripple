@@ -1,6 +1,6 @@
 # F8 Integration Guide (Return Paths and Route Reuse)
 
-This document describes how future **F5**, **F6**, **F7**, and **F10** implementations connect to the independent F8 implementation inside `mesh/src/commonMain/kotlin/com/example/ripple/mesh/routing/` (`package com.example.ripple.mesh.routing`) without rewriting the F8 core.
+Use F8 to remember the incoming neighbour for a DATA packet and learn routes from verified receipts. The [integration guide](../INTEGRATE_NEARBY.md#connect-the-components) maps F8 to the peer registry, codec, router and receipt coordinator.
 
 > All interfaces in `F8Contracts.kt` and identifier wrappers in `F8Identifiers.kt` are **F8-owned temporary integration boundaries**, not final shared cross-team APIs. No shared module contracts were modified.
 
@@ -76,7 +76,7 @@ This document describes how future **F5**, **F6**, **F7**, and **F10** implement
 - F8 classes are not internally synchronized; invoke them from the router's single coroutine dispatcher / actor / mutex.
 
 ## Remaining limitations
-- Real F5, F6, F7, and F10 implementations are not yet integrated in this branch; verification uses deterministic test fakes inside `mesh/src/commonTest/`.
+- F5, F6, F7 and F10 are present. F8 tests use deterministic fakes. The coordinator still needs adapters to connect these components.
 - Android host tests and AAR assembly (`:mesh:assemble`, `:mesh:testAndroidHostTest`) require an Android SDK (`ANDROID_HOME` or `local.properties`).
 - `F8NodeId`, `F8MessageId`, and `F8NeighbourId` accept any non-empty byte array; F6 adapter supplies 16-byte wire identifiers.
 - Per-entry `bypassedNeighbours` inside `RetryBypassEntry` is practically bounded by F10's retry count, while the outer `retryBypasses` map is strictly capped at 512 entries.
